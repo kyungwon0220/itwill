@@ -1,0 +1,479 @@
+```sql
+*** 과도한 hard parsing 문제점
+- 실행계획 생성시에 과다한 cpu, 메모리 사용량이 증가.
+- library cache chain의 확장으로 인한 검색시간 증가, 즉 mutex 점유 시간이 증가.
+- shared pool fragmentation(단편화) : chunk가 작은 크기로 쪼개져서 chunk 수가 증가하는 현상, 
+   따라서 free list 체인의 길이가 증가시켜 체인 검색 속도 저하 유발(shared pool latch), 
+   하드파싱 시에 필요한 chunk를 찾지 못하는 문제가 발생(ORA-04031) 확률이 높아짐.
+
+Library Cache Chain: 
+SQL 문장들을 빠르게 찾기 위해 해시(Hash) 값 순서대로 기차처럼 엮어놓은 연결 리스트(목록)입니다.
+Mutex (초소형 자물쇠): 
+도서관 책장 줄(Chain)을 뒤지거나 수정할 때, 
+다른 사람이 동시에 건드리지 못하게 잠깐 거는 가벼운 자물쇠입니다.
+Chunk (메모리 조각): 
+Shared Pool이라는 큰 땅을 SQL 크기에 맞게 잘라서 쓰는 메모리 방(조각)입니다.
+Fragmentation (단편화, 조각남): 
+메모리가 큰 방 하나로 남아있지 않고, 자잘하고 못 쓰는 작은 방들로 갈기갈기 쪼개져 버린 상태입니다.
+Free List (빈방 목록): 
+현재 아무도 안 쓰고 비어있는 메모리 조각(Chunk)들만 따로 모아서 기차처럼 연결해 둔 빈방 리스트입니다**
+
+```
+
+```sql
+**■ row cache lock
+- row cache lock은 dictionary object를 보호하는 시스템 lock.
+- data dictionary cache(row cache)는 오라클 데이터 딕셔너리 정보에 대한 캐시 영역
+- 유저, 객체, 테이블, 세그먼트, 컬럼, 인덱스, 시퀀스, 뷰, 함수, 프로시저, 패키지, 트리거. . . 
+- DDL, DCL 작업을 수행하면 딕셔너리 정보에 대한 입력, 수정, 삭제
+- semantic(의미분석) 체크시 딕셔너리 정보를 이용**
+
+SYS@ora19c> select pool, name, bytes from v$sgastat where name = 'row cache';
+POOL           NAME                            BYTES
+-------------- -------------------------- ----------
+shared pool    row cache                       25864
+
+SYS@ora19c> select cache#, type, parameter from v$rowcache;
+
+    CACHE# TYPE        PARAMETER
+---------- ----------- --------------------------------
+         3 PARENT      dc_rollback_segments
+         1 PARENT      dc_free_extents
+         4 PARENT      dc_used_extents
+         2 PARENT      dc_segments
+         0 PARENT      dc_tablespaces
+         5 PARENT      dc_tablespace_quotas
+         6 PARENT      dc_files
+        10 PARENT      dc_users
+         8 PARENT      dc_objects
+        17 PARENT      dc_global_oids
+        12 PARENT      dc_constraints
+        13 PARENT      dc_sequences          <-
+        16 PARENT      dc_histogram_defs
+        54 PARENT      dc_sql_prs_errors
+        32 PARENT      kqlsubheap_object
+        19 PARENT      dc_table_scns
+...
+
+SYS@ora19c> create sequence hr.seq_1 nocache;
+
+Sequence created.
+
+SYS@ora19c> select * from dba_sequences where sequence_owner = 'HR' and sequence_name='SEQ_1';
+
+SEQUENCE_OWNER  SEQUENCE_NAME         MIN_VALUE  MAX_VALUE INCREMENT_BY C O CACHE_SIZE LAST_NUMBER S E S S K
+--------------- -------------------- ---------- ---------- ------------ - - ---------- ----------- - - - - -
+HR              SEQ_1                         1 1.0000E+28            1 N N         0            1 N N N N N
+
+<< HR SESSION 1 >>
+declare
+            v_value number;
+begin
+            for i in 1..100000 loop
+                  select hr.seq_1.nextval into v_value from dual;
+            end loop;
+end;
+/
+
+<< HR SESSION 2 >>
+declare
+            v_value number;
+begin
+            for i in 1..100000 loop
+                  select hr.seq_1.nextval into v_value from dual;
+            end loop;
+end;
+/
+
+<< SYS SESSION >>
+SYS@ora19c> select h.address, h.saddr, s.sid, h.lock_mode
+from v$rowcache_parent h, v$rowcache_parent w, v$session s
+where h.address = w.address
+and w.saddr = (select saddr from v$session where event = 'row cache lock' and rownum = 1)
+and h.saddr = s.saddr
+and h.lock_mode > 0;
+
+ADDRESS          SADDR                   SID  LOCK_MODE
+---------------- ---------------- ---------- ----------
+0000000061571B40 000000007480F6E0        273          5
+
+SYS@ora19c> /
+
+ADDRESS          SADDR                   SID  LOCK_MODE
+---------------- ---------------- ---------- ----------
+0000000061571B40 0000000074811EC8        274          5
+
+SYS@ora19c> select sid, event, total_waits, time_waited
+from v$session_event
+where sid in (select sid from v$session where username = 'HR');
+
+       SID EVENT                                                            TOTAL_WAITS TIME_WAITED
+---------- ---------------------------------------------------------------- ----------- -----------
+       273 Disk file operations I/O                                                  2    0
+       273 log file switch completion                                                2    1
+       273 log file sync                                                             1    1
+       273 db file sequential read                                                  21    0
+       273 db file scattered read                                                  416    8
+       273 row cache mutex                                                          63   71
+       273 row cache lock                                                        73979  729
+       273 cursor: pin S                                                             1    0
+       273 library cache: mutex X                                                   28   13
+       273 SQL*Net message to client                                                 9    0
+       273 SQL*Net message from client                                               8       22157
+       273 events in waitclass Other                                                54    0
+       274 Disk file operations I/O                                                  1    0
+       274 log file sync                                                             2    1
+       274 db file sequential read                                                   1    0
+       274 db file scattered read                                                  460    7
+       274 row cache mutex                                                          76   90
+       274 row cache lock                                                        73889  750
+       274 cursor: pin S                                                             1    0
+       274 library cache: mutex X                                                   15   11
+       274 SQL*Net message to client                                                 9    0
+       274 SQL*Net message from client                                               8       20497
+       274 events in waitclass Other                                                25    0
+
+SYS@ora19c> select sql_text
+from v$sql
+where address = (select prev_sql_addr from v$session where sid = 274);
+
+SQL_TEXT
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+declare     v_value number; begin     for i in 1..100000 loop       select hr.seq_1.nextval into v_value from dual;     end loop; end;
+
+SYS@ora19c> select * from dba_sequences where sequence_owner='HR' and sequence_name='SEQ_1';
+
+SEQUENCE_OWNER  SEQUENCE_NAME         MIN_VALUE  MAX_VALUE INCREMENT_BY C O CACHE_SIZE LAST_NUMBER S E S S K
+--------------- -------------------- ---------- ---------- ------------ - - ---------- ----------- - - - - -
+HR              SEQ_1                         1 1.0000E+28            1 N N         0       200001 N N N N N
+
+**# row cache lock 경합은 sequence를 nocache 속성으로 만들어서 사용시 발생하는 문제
+   nextval 수행할 때마다 딕셔너리 정보를 변경하기 위해서 SSX(Shared Sub eXclusive, 5)모드를 
+   획득해야함으로 경합이 발생함.
+# 해결방법
+   - cache 속성으로 수정해야함.
+         alter sequence hr.seq_1 cache 100;**
+         
+# cache size 20
+SYS@ora19c> drop sequence hr.seq_1;
+
+Sequence dropped.
+
+SYS@ora19c> create sequence hr.seq_1 cache 20;
+
+Sequence created.
+
+SYS@ora19c> select * from dba_sequences where sequence_owner='HR' and sequence_name='SEQ_1';
+
+SEQUENCE_OWNER  SEQUENCE_NAME         MIN_VALUE  MAX_VALUE INCREMENT_BY C O CACHE_SIZE LAST_NUMBER S E S S K
+--------------- -------------------- ---------- ---------- ------------ - - ---------- ----------- - - - - -
+HR              SEQ_1                         1 1.0000E+28            1 N N        20            1 N N N N N
+
+****alter system flush shared_pool;
+
+****<< HR SESSION 1 >>
+declare
+            v_value number;
+begin
+            for i in 1..100000 loop
+                  select hr.seq_1.nextval into v_value from dual;
+            end loop;
+end;
+/
+
+<< HR SESSION 2 >>
+declare
+            v_value number;
+begin
+            for i in 1..100000 loop
+                  select hr.seq_1.nextval into v_value from dual;
+            end loop;
+end;
+/
+
+<< SYS SESSION >>
+SYS@ora19c> select h.address, h.saddr, s.sid, h.lock_mode
+from v$rowcache_parent h, v$rowcache_parent w, v$session s
+where h.address = w.address
+and w.saddr = (select saddr from v$session where event = 'row cache lock' and rownum = 1)
+and h.saddr = s.saddr
+and h.lock_mode > 0;
+
+SYS@ora19c> select sid, event, total_waits, time_waited
+from v$session_event
+where sid in (select sid from v$session where username = 'HR');
+SYS@ora19c> select sid, event, total_waits, time_waited
+from v$session_event
+where sid in (select sid from v$session where username = 'HR');  2    3
+
+       SID EVENT                                                            TOTAL_WAITS TIME_WAITED
+---------- ---------------------------------------------------------------- ----------- -----------
+       273 Disk file operations I/O                                                  1    0
+       273 log file sync                                                             2    0
+       273 db file scattered read                                                   24    0
+       273 enq: SQ - contention                                                   2414   38
+       273 cursor: pin S                                                             9    1
+       273 library cache: mutex X                                                   32    8
+       273 SQL*Net message to client                                                 9    0
+       273 SQL*Net message from client                                               8        6909
+       273 events in waitclass Other                                                48    0
+       274 Disk file operations I/O                                                  1    0
+       274 log file sync                                                             2    0
+       274 db file scattered read                                                   24    0
+       274 enq: SQ - contention                                                   2288   34
+       274 cursor: pin S                                                             8    1
+       274 library cache: mutex X                                                   59   25
+       274 SQL*Net message to client                                                 9    0
+       274 SQL*Net message from client                                               8        6635
+       274 events in waitclass Other                                                39    1
+
+# enq: SQ - contention : sequence cache size가 작게 구성되어 있을 경우 발생하는 대기 이벤트
+```
+
+```sql
+# cache size 100
+SYS@ora19c> drop sequence hr.seq_1;
+
+Sequence dropped.
+
+SYS@ora19c> create sequence hr.seq_1 cache 100;
+
+Sequence created.
+
+SYS@ora19c> select * from dba_sequences where sequence_owner='HR' and sequence_name='SEQ_1';
+
+SEQUENCE_OWNER  SEQUENCE_NAME         MIN_VALUE  MAX_VALUE INCREMENT_BY C O CACHE_SIZE LAST_NUMBER S E S S K
+--------------- -------------------- ---------- ---------- ------------ - - ---------- ----------- - - - - -
+HR              SEQ_1                         1 1.0000E+28            1 N N       100            1 N N N N N
+
+****alter system flush shared_pool;
+
+****<< HR SESSION 1 >>
+declare
+            v_value number;
+begin
+            for i in 1..100000 loop
+                  select hr.seq_1.nextval into v_value from dual;
+            end loop;
+end;
+/
+
+<< HR SESSION 2 >>
+declare
+            v_value number;
+begin
+            for i in 1..100000 loop
+                  select hr.seq_1.nextval into v_value from dual;
+            end loop;
+end;
+/
+
+<< SYS SESSION >>
+SYS@ora19c> select h.address, h.saddr, s.sid, h.lock_mode
+from v$rowcache_parent h, v$rowcache_parent w, v$session s
+where h.address = w.address
+and w.saddr = (select saddr from v$session where event = 'row cache lock' and rownum = 1)
+and h.saddr = s.saddr
+and h.lock_mode > 0;
+
+SYS@ora19c> select sid, event, total_waits, time_waited
+from v$session_event
+where sid in (select sid from v$session where username = 'HR');
+       SID EVENT                                                            TOTAL_WAITS TIME_WAITED
+---------- ---------------------------------------------------------------- ----------- -----------
+       273 Disk file operations I/O                                                  1    0
+       273 log file sync                                                             2    0
+       273 db file scattered read                                                   29    0
+       273 enq: SQ - contention                                                   2779   45
+       273 cursor: pin S                                                             9    1
+       273 library cache: mutex X                                                   69   18
+       273 SQL*Net message to client                                                10    0
+       273 SQL*Net message from client                                               9       40340
+       273 events in waitclass Other                                                58    0
+       274 Disk file operations I/O                                                  1    0
+       274 log file sync                                                             3    0
+       274 db file scattered read                                                   29    0
+       274 enq: SQ - contention                                                   2680   43
+       274 cursor: pin S                                                             8    1
+       274 library cache: mutex X                                                   93   37
+       274 SQL*Net message to client                                                10    0
+       274 SQL*Net message from client                                               9       40075
+       274 events in waitclass Other                                                56    1
+```
+
+```sql
+**■ shared reserved pool(예약영역)
+- shared pool 일부 영역을 예비해두었다가 메모리 부족으로 ORA-04031 오류 발생하는 것을 방지할 목적
+- shared pool 크기의 5%를 reserved pool로 사용함.
+- shared pool에서 필요한 free chunk 크기 찾지 못하고 그 크기가 4400byte 이상이면 reserved pool를 사용함.**
+
+SYS@ora19c> select a.ksppinm parameter, b.ksppstvl value
+from x$ksppi a, x$ksppcv b
+where a.indx = b.indx
+and a.ksppinm in ('shared_pool_reserved_size','_shared_pool_reserved_pct','_shared_pool_reserved_min_alloc');  2    3    4
+
+PARAMETER                           VALUE
+----------------------------------- --------------------
+shared_pool_reserved_size           16777216
+_shared_pool_reserved_pct           5
+_shared_pool_reserved_min_alloc     4400
+
+SYS@ora19c> select current_size/1024/1024 mb, current_size*0.05 rsize from v$sga_dynamic_components where component = 'shared pool';
+ 
+        MB      RSIZE
+---------- ----------
+       320   16777216
+
+SYS@ora19c> show parameter shared_pool_size;
+
+NAME                                 TYPE        VALUE
+------------------------------------ ----------- ------------------------------
+shared_pool_size                     big integer 0
+****
+```
+
+```sql
+**1. specification(public,global), 선언부분**
+CREATE OR REPLACE PACKAGE hr.comm_pkg
+IS
+      g_comm NUMBER := 0.1;
+      PROCEDURE reset_comm(p_comm IN number);
+END comm_pkg ;
+/
+
+**2. body(private), 실제 로직 프로그램 작성**
+
+CREATE OR REPLACE PACKAGE BODY hr.comm_pkg
+IS
+            FUNCTION validate_comm(p_comm IN number)
+                  RETURN BOOLEAN
+            IS
+                  v_max_comm number;
+            BEGIN
+                  SELECT max(commission_pct)
+                  INTO v_max_comm
+                  FROM hr.employees;
+      
+                  IF p_comm > v_max_comm THEN
+                        RETURN FALSE;
+                  ELSE
+                        RETURN TRUE;
+                  END IF;
+      
+            END validate_comm;
+            
+        PROCEDURE reset_comm(p_comm IN number)
+            IS
+               
+            BEGIN
+                  IF validate_comm(p_comm) THEN
+                        DBMS_OUTPUT.PUT_LINE('OLD : '||g_comm);
+                        g_comm := p_comm;
+                        DBMS_OUTPUT.PUT_LINE('NEW : '||g_comm);
+                  ELSE
+                        RAISE_APPLICATION_ERROR(-20000, '기존 최고값을 넘을 수 없습니다.');
+                  END IF;
+            END reset_comm;
+END comm_pkg;
+/
+
+**# global 변수의 값은 현재 세션에서만 지속적으로 변경된 값을 사용함.**
+<< HR SESSION 1 >>
+SQL> exec dbms_output.put_line(hr.comm_pkg.g_comm)
+
+# 프로그램을 shared pool에 keep
+exec dbms_shared_pool.keep('hr.comm_pkg')
+
+# 프로그램을 shared pool에 unkeep
+exec dbms_shared_pool.unkeep('hr.comm_pkg')
+
+SYS@ora19c> select * from v$db_object_cache where kept = 'YES' and type in ('PACKAGE', 'PROCEDURE', 'FUNCTION', 'TRIGGER');
+
+OWNER    NAME         DB_LI NAMESPACE        TYPE       SHARABLE_MEM LOADS EXECUTIONS LOCKS PINS KEP CHILD_LATCH INVALIDATIONS  HASH_VALUE LOCK_ PIN_M STATUS TIMESTAMP           PREVI LOCKED_TOTAL PINNED_TOTAL PROPE FULL_HASH_VALUE         CON_ID CON_N ADDR              EDITI
+-------- ------------ ----- ---------------- ---------- ------------ ----- ---------- ----- ---- --- ----------- ------------- ----------- ----- ----- ------ ------------------- ----- ------------ ------------ ----- -------------------------------- ------ ----- ---------------- -----
+HR       COMM_PKG           TABLE/PROCEDURE  PACKAGE           16192     1         0      0    0 YES       37697             0  3901788993 NONE  NONE  VALID  2026-11-20/11:25:51                 10            7       dc1388a317410a51f95040c6e8909341      0       0000000067930540
+
+```
+
+```sql
+■ Data Buffer Cache(Database Buffer Cache)
+- 데이터베이스에서 읽은 데이터 블록의 복사본을 저장하는 메모리 영역
+- 물리적 I/O를 최소화하기 위해 최근에 사용된 블록을 메모리 일정한 영역에 보관함.
+
+예) select * from hr.employees where employee_id = 100;
+1. parse 
+   1) syntex, semantic
+   2) soft parsing
+   3) hard parsing
+2. bind
+3. execute
+   - library cache lock & library cache pin을 shared mode로 변환 
+   - block I/O 발생 : 찾고자 하는 row가 존재하는 block이 data buffer cache에 있는지 실행계획을 통해서 찾음.
+            - 실행계획 : emp_emp_id_pk를 index unique scan, root -> branch -> leaf -> 실제 데이터가 있는 블록
+                           1) hr.emp_emp_id_pk 인덱스 세그먼트에 있는 root block access
+                                  다음으로 가야될 brance block DBA 찾을 수 있음.
+                                  인덱스 세그먼트 헤더블록 다음 블록이 ROOT 블록임. root block DBA(#FILE(3), #BLOCK(72202))
+SYS@ora19c> select header_file, header_block from dba_segments where owner = 'HR' and segment_name = 'EMP_EMP_ID_PK';
+
+HEADER_FILE HEADER_BLOCK
+----------- ------------
+          3        72202
+
+SYS@ora19c> select * from dba_extents where owner = 'HR' and segment_name = 'EMP_EMP_ID_PK';
+
+OWNER    SEGMENT_NAME       PARTITION_ SEGMENT_TY TABLESPACE_N  EXTENT_ID    FILE_ID   BLOCK_ID      BYTES     BLOCKS RELATIVE_FNO
+-------- ------------------ ---------- ---------- ------------ ---------- ---------- ---------- ---------- ---------- ------------
+HR       EMP_EMP_ID_PK                 INDEX      SYSAUX                0         3       72200      65536          8            3
+
+                              2) brance block으로 찾아가서 다음으로 가야할 leaf block DBA를 찾음.
+                              3) leaf block으로 찾아가서 내가 찾는 데이터의 rowid를 찾음.
+                              4) 찾은 rowid를 이용해서 실제 블록을 access함
+             - 요청 블록의 DBA(Data Block Address, #file, #block)와 block class(블록 종류)에 
+                대해 해시함수를 적용한 결과를 이용해서 hash buchet을 찾음.
+                hash bucket에는 같은 해시 값을 갖는 buffer header들이 체인(chain) 형태로 구성되어 있음.
+                buffer header에는 버퍼의 메타정보를 가지고 있으며 버퍼 메모리 영역의 실제 위치 정보를 가지고 있음.
+                이 hash bucket은 shared pool에서 관리함.
+                해시값에 해당하는 hash bucket을 검색하는 cache buffers chains latch을 획득해야함.
+                이때 latch 경합이 발생할 경우 latch : cache buffers chains 대기 이벤트가 발생함.   
+
+# block class (블록 종류)                  
+SYS@ora19c> select class from v$waitstat;
+
+CLASS
+------------------
+data block
+...
+18 rows selected.
+
+SYS@ora19c> select count(*) from v$latch_children where name = 'cache buffers chains';
+
+  COUNT(*)
+----------
+      2048
+      
+SYS@ora19c> select a.ksppinm parameter, b.ksppstvl value
+from x$ksppi a, x$ksppcv b
+where a.indx = b.indx
+and a.ksppinm = '_db_block_hash_latches';
+
+PARAMETER                           VALUE
+----------------------------------- --------------------
+_db_block_hash_latches              2048
+
+SYS@ora19c> select a.ksppinm parameter, b.ksppstvl value
+from x$ksppi a, x$ksppcv b
+where a.indx = b.indx
+and a.ksppinm = '_db_block_hash_buckets';
+
+PARAMETER                           VALUE
+----------------------------------- --------------------
+_db_block_hash_buckets              262144
+
+# 하나의 latch가 담당하는 bucket 수 = 262144 / 2048 = 128
+
+# hash bucket을 보호하는 cache buffers chains latch
+읽기 작업 : shared mode
+쓰기 작업 : exclusive mode
+이 과정에서 경합이 발생하면 latch : cache buffers chains 대기 이벤트가 발생함.
+
+```
