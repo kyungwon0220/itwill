@@ -21,9 +21,15 @@
           where a.indx = b.indx and a.ksppinm in ('shared_pool_reserved_size', '_shared_pool_reserved_pct', '_shared_pool_reserved_min_alloc');
           --shared_pool_reserved_size	15099494 /* Shared Pool 5% */
           --_shared_pool_reserved_pct	5
-          --_shared_pool_reserved_min_alloc	4400
+          --_shared_pool_reserved_min_alloc	4400 /* ' Shared Reserved Pool ( 예약 영역 ) ' 사용 기준 */
+
+
+          select current_size/1024/1024 mb, current_size*0.05 rsize from v$sga_dynamic_components where component = 'shared pool';
+          --MB      RSIZE
+          ------------ ----------
+          --304 15938355.2
           ```
-          - Free Chunk 못찾고, 이가 4400byte 이상일시 Reserved Pool 사용
+          - Free Chunk 못찾고, 이가 _shared_pool_reserved_min_alloc 값(4400byte) 이상일시 Reserved Pool 사용
       - Shared Pool 內 Free Chunk 찾기 위해서는, Shared Pool Latch 잡아야 한다 ( 기본적으로, 하나의 인스턴스당 하나의 Latch 존재 )
         - 9i Version 부터는, CPU 4개 이상이면서 Shared Pool 크기가 250MB 이상일시, 최대 6개의 Sub Pool 생성하여 관리 가능
           - ```SQL
@@ -44,18 +50,44 @@
             ```
       - <img src="./mdIMG/SharedPool.jpg" width="50%">
 
-        - 다양한 유형의 프로그램 데이터를 캐시 해두는 영역
-          - Data Dicionary Cache (Row Cache) == Semantic Check ( 의미 분석 체크 ) 할때마다, 디스크 I/O 발생 부담으로, ' Data Dictionary ' 정보를 메모리에 Row 단위로 올려놓은 메모리 공간 (Hard Parsing 時 실행 계획 생성시에도 접근) <a id="data-dictionary-cache"></a>
-            - DDL, DCL 작업을 수행하면 Dictionary 정보에 입력, 수정, 삭제
-            - User, Object, Table, Segment, Column, Index, Sequence, View, Function, Procedure, Package, Trigger, 등
+        > 다양한 유형의 프로그램 데이터를 캐시 해두는 영역
+      - ```SQL
+        --exec dbms_shared_pool.keep('hr.comm_pkg');
+        --exec dbms_shared_pool.unkeep('hr.comm_pkg');
+
+
+        select * from v$db_object_cache where kept = 'YES' and type in ('PACKAGE', 'PROCEDURE', 'FUNCTION', 'TRIGGER');
+        ```
+        > 만들어둔 ' hr.commp_pkg ' 패키지를 메모리에 Keep
+        - Data Dictionary Cache (Row Cache) <a id="data-dictionary-cache"></a>
+          - Semantic Check ( 의미 분석 체크 ) 및 실행 계획 생성(Hard Parsing) 時 디스크 I/O 줄이기 위해서, ' Data Dictionary ' 정보를 Row 단위로 올려놓은 Memory 공간
+            - User, Object, Table, Segment, Column, Index, Sequence, View, Function, Procedure, Package, Trigger, 등 일련의 정보들
+          - Dictionary Object 보호하는 ' Row Cache Lock ' 존재
+              - DDL, DCL 작업시, Dictionary 정보 변경이 필요한데, 특히 Sequence ' row cache lock ' 時 빈번하게 발생
+                - ```SQL
+                  select h.address, h.saddr, s.sid, h.lock_mode
+                  from v$rowcache_parent h, v$rowcache_parent w, v$session s
+                  where h.address = w.address
+                  and w.saddr = (select saddr from v$session where event = 'row cache lock' and rownum = 1)
+                  and h.saddr = s.saddr
+                  and h.lock_mode > 0;
+                  --ADDRESS          SADDR                   SID  LOCK_MODE
+                  ------------------ ---------------- ---------- ----------
+                  --00000000657D4070 0000000072816E98        276          5 /* 'LOCK_MODE ' == ' 5 ' == SSX(Shared Sub eXclusive) Lock Mode */
+                  --
+                  --ADDRESS          SADDR                   SID  LOCK_MODE
+                  ------------------ ---------------- ---------- ----------
+                  --00000000657D4070 00000000725700B8          4          5
+                  ```
+                  > 'row cache lock' 조회 예제 코드
             - ```SQL
               select cache#, parameter from v$rowcache;
               ```
-              > Dicionary Cache 內 Dicionary 정보들 ( 상세 내용은 Oracle 미공개 )
+              > Dictionary Cache 內 Dictionary 정보들 ( 상세 내용은 Oracle 미공개 )
             - ```SQL
               select table_name from dba_tables where tablespace_name = 'SYSTEM';
               ```
-              > System Tablespace 內 Dicionary 테이블들 (이런 정보들로, Oracle 관리)
+              > System Tablespace 內 Dictionary 테이블들 (이런 정보들로, Oracle 관리)
             - ```SQL
               SELECT header_file, header_block, header_block + 1 root_block FROM dba_segments WHERE segment_name = 'SYSTEM';
               ```

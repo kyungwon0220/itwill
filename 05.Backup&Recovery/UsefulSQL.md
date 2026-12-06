@@ -121,3 +121,48 @@ select * from dba_datapump_jobs;
 :---|:---|:---|:---|:---|---:|---:|---:|
 SYSTEM|JOB1|EXPORT|FULL|NOT RUNNING|0|0|0|
 ---
+</br></br></br>
+
+
+### Child Cursor 생성된 이유 조회
+```SQL
+select * /* address, child_address, child_number, bind_length_upgradeable */
+from v$sql_shared_cursor /* Child Cursor 생성 이유 조회 */
+where sql_id = '83wz5jugta7r1';
+```
+---
+</br></br></br>
+
+
+### Session 內 Wait 발생 누적 횟수 조회
+```SQL
+select sid, event, total_waits, time_waited
+from v$session_event
+where sid in (select sid from v$session where username='HR');
+```
+- ' TOTAL_WAITS ' == 전체 대기 횟수
+- ' TIME_WAITED ' == 전체 대기 시간(1/100초 단위)
+---
+</br></br></br>
+
+
+### 특정 Session 內 마지막에 수행된 SQL 문장 조회
+```SQL
+select sql_text
+from v$sql
+where address = (select prev_sql_addr from v$session where sid = 283);
+--SELECT HR.SEQ_1.NEXTVAL FROM DUAL
+```
+```TEXT
+declare             v_value number; begin             for i in 1..100000 loop                   select hr.seq_1.nextval into v_value from dual;             end loop; end;
+```
+> 예를들면, ' row cache lock ' 유발하는 Session 內 마지막 수행한 SQL 문장을 조회 해보니, 마지막에 Sequence ' .NEXTVAL ' 수행
+```SQL
+select * from dba_sequences where sequence_owner = 'HR' and sequence_name ='SEQ_1';
+-- SEQUENCE_OWNER  SEQUENCE_NAME         MIN_VALUE  MAX_VALUE INCREMENT_BY C O CACHE_SIZE LAST_NUMBER S E S S K
+-- --------------- -------------------- ---------- ---------- ------------ - - ---------- ----------- - - - - -
+-- HR              SEQ_1                         1 1.0000E+28            1 N N         0            1 N N N N N
+```
+> 해당 Sequence 조회 해보니, 시퀀스가 NOCACHE 생성되어, ' .NEXTVAL ' 수행시마다 ' row cache lock ' 발생
+---
+</br></br></br>
