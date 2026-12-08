@@ -26,6 +26,3 @@
 
 > ' 호스트 키 조합 ' == Virtual Box 설치한 외부로 (Win10 OS) 빠져나오는 Key 설정
 ---
-<img src="1-9VirtualBox-7.0.18-162988-Win.JPG" width="50%">
-
----
