@@ -5,6 +5,10 @@ systemctl stop firewalld
 systemctl disable firewalld
 ```
 <img src="4-1Firewalld.JPG" width="50%">
+
+> root 계정 접속
+
+</br></br></br>
 <img src="4-2Firewalld.JPG" width="50%">
 1. root 계정 접속
 2. 방화벽 중지
