@@ -75,6 +75,9 @@
 <img src="7-26LINUX.X64_193000_db_home.JPG" width="50%">
 <img src="7-27LINUX.X64_193000_db_home.JPG" width="50%">
 <img src="7-28LINUX.X64_193000_db_home.JPG" width="50%">
+- ' Global database name ' == DB 名
+- ' SID(System IDentifier) ' == 서버가 부르는, Instance 名 ( $ORACLE_SID )
+</br></br></br>
 <img src="7-29LINUX.X64_193000_db_home.JPG" width="50%">
 <img src="7-30LINUX.X64_193000_db_home.JPG" width="50%">
 
@@ -98,7 +101,7 @@
 <img src="7-37LINUX.X64_193000_db_home.JPG" width="50%">
 <img src="7-38LINUX.X64_193000_db_home.JPG" width="50%">
 
-> ' Yes ' ( 너무 쉬운 PW 설정시, 보안상 Warning 추정 )
+> ' Yes ' ( Oracle 권장 기준보다 약한 PW 설정시, 보안상 Warning )
 
 </br></br></br>
 <img src="7-39LINUX.X64_193000_db_home.JPG" width="50%">
