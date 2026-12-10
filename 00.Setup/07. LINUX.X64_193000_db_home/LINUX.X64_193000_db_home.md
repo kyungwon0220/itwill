@@ -129,7 +129,7 @@
 </br></br></br>
 <img src="7-46LINUX.X64_193000_db_home.JPG" width="50%">
 
-> 최하단에, ' set sqlprompt " user'@' connect identifier> " ' 문구 추가
+> 최하단에, ' set sqlprompt "_user'@'_connect_identifier> " ' 문구 추가 ( 오타 Typo 주의 ! )
 
 </br></br></br>
 <img src="7-47LINUX.X64_193000_db_home.JPG" width="50%">
