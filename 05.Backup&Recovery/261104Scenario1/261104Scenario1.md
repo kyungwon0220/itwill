@@ -1,5 +1,5 @@
 ## 1. DB 운영 中
-<img src="5.CTAS.JPG" width="50%">
+<img src="5.CTAS.JPG" width="75%">
 
 ```SQL
 create tablespace data_tbs datafile '/u01/app/oracle/oradata/ORATEST19C/data_tbs02.dbf' size 5m;
@@ -13,7 +13,7 @@ select count(*) from hr.emp;
 
 
 ## 2. DB Down 後 Control File 손실
-<img src="6.rm.JPG" width="50%">
+<img src="6.rm.JPG" width="75%">
 
 ```SQL
 shutdown immediate;
@@ -25,7 +25,7 @@ shutdown immediate;
 
 
 ## 3. DB Open 시도
-<img src="7.startup.JPG" width="50%">
+<img src="7.startup.JPG" width="75%">
 
 ```SQL
 startup
@@ -44,7 +44,7 @@ select instance_name, status from v$instance;
 
 
 ## 4. 
-<img src="8.cp.JPG" width="50%">
+<img src="8.cp.JPG" width="75%">
 
 ```SQL
 ! cp /home/oracle/backup/dontouch/control01.ctl /u01/app/oracle/oradata/ORATEST19C/
@@ -61,7 +61,7 @@ select instance_name, status from v$instance;
 
 
 ## 5. Recover
-<img src="9.recover.JPG" width="50%">
+<img src="9.recover.JPG" width="75%">
 
 ```SQL
 recover database using backup controlfile;
@@ -74,7 +74,7 @@ auto
 
 
 ## 6. Current Redo Log File Check
-<img src="10.vim.JPG" width="50%">
+<img src="10.vim.JPG" width="75%">
 
 ```SQL
 ! vim /u01/app/oracle/diag/rdbms/oratest19c/oratest19c/trace/alert_oratest19c.log
@@ -86,7 +86,7 @@ auto
 
 
 ## 7. Recover 재시도
-<img src="11.recover.JPG" width="50%">
+<img src="11.recover.JPG" width="75%">
 
 ```SQL
 recover database using backup controlfile;
@@ -100,7 +100,7 @@ recover database using backup controlfile;
 
 ## 8. Control File 재생성
 ### 8-1. Trace File 생성 後 DB Down
-<img src="12.trace.JPG" width="50%">
+<img src="12.trace.JPG" width="75%">
 
 ```SQL
 alter database backup controlfile to trace as '/home/oracle/backup/dontouch/control_trace.txt';
@@ -111,7 +111,7 @@ shutdown abort;
 
 
 ### 8-2. Trace File 內 필요 부분 발췌
-<img src="13.trace.JPG" width="50%">
+<img src="13.trace.JPG" width="75%">
 
 ```SQL
 ! vim /home/oracle/backup/dontouch/control_trace.txt
@@ -142,12 +142,12 @@ ALTER DATABASE OPEN;
 
 ALTER TABLESPACE TEMP ADD TEMPFILE '/u01/app/oracle/oradata/ORATEST19C/temp01.dbf' REUSE;
 ```
-> ' REUSE ' == ' temp01.dbf ' 파일이 존재하기에, 재사용
+> ' REUSE ' == ' temp01.dbf ' 파일이 실존하기에, 재사용
 
 1. `-- STANDBY LOGFILE` 부분 삭제
 2. Control 파일이 모르는 `'/u01/app/oracle/product/19.3.0/dbhome_1/dbs/UNNAMED00002'` Data File 부분,
   `'/u01/app/oracle/oradata/ORATEST19C/sysaux01.dbf'` 부분을, DB 운영중에 생성했던 `'/u01/app/oracle/oradata/ORATEST19C/data_tbs02.dbf'` 정보로 수정
-   - DB 비정상 종료 등의 이유로, Control 파일이 모르는 `'/u01/app/oracle/product/19.3.0/dbhome_1/dbs/UNNAMED00002'` Data File 부분이 존재하지 않다면, DB 운영중에 생성했던 `'/u01/app/oracle/oradata/ORATEST19C/data_tbs02.dbf'` 부분을 수동으로 직접 추가해야 ㅎ <a id="trace_problem"></a>
+   - DB 비정상 종료 등의 이유로, Control 파일이 모르는 `'/u01/app/oracle/product/19.3.0/dbhome_1/dbs/UNNAMED00002'` Data File 부분이 안보인다면, DB 운영중에 생성했던 `'/u01/app/oracle/oradata/ORATEST19C/data_tbs02.dbf'` 내용을 수동으로 직접 추가해야 ㅎ <a id="trace_problem"></a>
      - 수동으로 직접 추가한 경우, 마지막에 `alter database open;` 前 `RECOVER DATABASE;` 필수
 
 3. 마지막에 DB 정상 종료를 했기에, `RECOVER DATABASE;` 불필요
@@ -155,7 +155,7 @@ ALTER TABLESPACE TEMP ADD TEMPFILE '/u01/app/oracle/oradata/ORATEST19C/temp01.db
 
 
 ### 8-3. nomount 시점까지 DB Open 後 발췌한 부분 붙여넣기
-<img src="14.open.JPG" width="50%">
+<img src="14.open.JPG" width="75%">
 
 ```SQL
 startup nomount;
@@ -178,7 +178,7 @@ ALTER TABLESPACE TEMP ADD TEMPFILE '/u01/app/oracle/oradata/ORATEST19C/temp01.db
 
 
 #### 8-4-CASE2.
-<img src="14-2open.JPG" width="50%">
+<img src="14-2.open.JPG" width="75%">
 
 ```SQL
 recover database;
@@ -193,7 +193,7 @@ ALTER TABLESPACE TEMP ADD TEMPFILE '/u01/app/oracle/oradata/ORATEST19C/temp01.db
 
 
 ## 9. 
-<img src="15.done.JPG" width="50%">
+<img src="15.done.JPG" width="75%">
 
 ```SQL
 select count(*) from hr.emp2;
@@ -214,8 +214,8 @@ Control File 재생성 ( Control 파일이, 알아야 하는 Data 파일명을 �
 ```
 ```TEXT
 Control File 재생성 時
-Trace File 內 Control 파일이 모르는 '/u01/app/oracle/product/19.3.0/dbhome_1/dbs/UNNAMED00002' Data File 부분이 보이지 않는다면,
-DB 운영중에 생성했던 '/u01/app/oracle/oradata/ORATEST19C/data_tbs02.dbf' 부분을 수동으로 직접 추가해야 하고,
+Trace File 內 Control 파일이 모르는 '/u01/app/oracle/product/19.3.0/dbhome_1/dbs/UNNAMED00002' Data File 부분이 안보인다면,
+DB 운영중에 생성했던 '/u01/app/oracle/oradata/ORATEST19C/data_tbs02.dbf' 내용을 수동으로 직접 추가해야 하고,
 마지막에 ' alter database open; ' 前 ' RECOVER DATABASE; ' 필수
 ```
 ```TEXT
