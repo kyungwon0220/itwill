@@ -46,9 +46,23 @@ yt-dlp -t mp4 -P "D:\" -o "%(title)s.%(ext)s" --write-subs --write-auto-subs --s
 ||
 --no-playlist|재생목록 전체가 아닌, 하나의 영상 링크만 지정 Download
 > Windows 파일명으로 저장 불가한 문자는, 모양이 비슷한 전각 문자로 치환된다고 ㅎ
----
+
 </br></br></br>
 
+
+```CMD
+yt-dlp -f ba -x --audio-format mp3 --audio-quality 0 --download-sections "*47:10-1:19:30" --no-playlist -P "D:\" -o "%(title)s.%(ext)s" "영상 URL"
+```
+> 영상 內 일부 구간의 음성만 추출하여, mp3 형태로 저장
+
+|Option|Mean|
+:---|:---|
+-f ba|가장 좋은 음질의 소리로
+-x --audio-format mp3|' mp3 ' 형식으로 변환 ( 소리만 추출한다는 ' -x ' Option 필수 )
+--audio-quality 0|' mp3 ' 內 가장 좋은 음질
+--download-sections "*47:10-1:19:30"| 링크상 영상의 ' "*" ' 시간대만 추출
+---
+</br></br></br>
 
 
 ## Double Check ( 산출물 Check )
