@@ -166,3 +166,98 @@ select * from dba_sequences where sequence_owner = 'HR' and sequence_name ='SEQ_
 > 해당 Sequence 조회 해보니, 시퀀스가 NOCACHE 생성되어, ' .NEXTVAL ' 수행시마다 ' row cache lock ' 발생
 ---
 </br></br></br>
+
+
+### 행별, ROWID, Object ID, File ID, Block ID, Row Slot ID 조회
+```SQL
+select rowid,
+        dbms_rowid.rowid_object(rowid) as data_object_id,
+        dbms_rowid.rowid_relative_fno(rowid) as file_id,
+        dbms_rowid.rowid_block_number(rowid) as block_id,
+        dbms_rowid.rowid_row_number(rowid) as row_slot_id,
+        e.*
+from hr.employees e;
+```
+|ROWID|DATA_OBJECT_ID|FILE_ID|BLOCK_ID|ROW_SLOT_ID|EMPLOYEE_ID|. . .|
+---|---:|---:|---:|---:|---:|---|
+DAAAT8zABR|75214|3|81715|81|181|. . .|
+DAAAT8zABS|75214|3|81715|82|182|. . .|
+DAAAT80AAA|75214|3|81716|0|198|. . .|
+. . .|. . .|. . .|. . .|. . .|. . .|. . .|
+---
+</br></br></br>
+
+
+### 현재 종료되지 않은, 트랜잭션 정보 조회
+```SQL
+select s.username, s.sid, s.serial#, t.xidusn, t.xidslot, t.xidsqn, t.xid, t.ubafil, t.ubablk, t.used_ublk
+from v$session s, v$transaction t
+where s.saddr = t.ses_addr;
+```
+```SQL
+select xid,
+        to_number(utl_raw.reverse(substr(xid, 1, 4)), 'xxxx') || '.' ||
+        to_number(utl_raw.reverse(substr(xid, 5, 4)), 'xxxx') || '.' ||
+        to_number(utl_raw.reverse(substr(xid, 9, 8)), 'xxxxxxxx') as dec_xid, /* ' xid ' 10진수로 */
+        '0x' || lower(rawtohex(utl_raw.reverse(substr(xid, 1, 4)))) || '.' ||
+        substr(lower(rawtohex(utl_raw.reverse(substr(xid, 5, 4)))), 2, 3) || '.' ||
+        lower(rawtohex(utl_raw.reverse(substr(xid, 9, 8)))) as dump_xid
+from v$transaction;
+```
+|XID|DEC_XID|DUMP_XID|
+---|---|---|
+07001C00EF030000|7.28.1007|0x0007.01c.000003ef|
+> DEC_XID == {USN}.{Undo Segment 內 34개 中 할당받은 TRN TBL index}.{'wrap#'(재사용 횟수)} ( ' XID ' 10진수 )
+---
+</br></br></br>
+
+
+### 16진수 숫자를, 10진수로
+```SQL
+select to_number('1b', 'xx')
+from dual;
+-- 27
+```
+---
+</br></br></br>
+
+
+### 현재 접속중인 Instanct 內 ONLINE 상태인 Undo Segment 조회
+```SQL
+SELECT n.usn, n.name, s.extents, s.rssize, s.xacts, s.status
+FROM v$rollname n, v$rollstat s
+WHERE n.usn = s.usn;
+```
+```TEXT
+       USN NAME                              EXTENTS     RSSIZE      XACTS STATUS
+---------- ------------------------------ ---------- ---------- ---------- ---------------
+         0 SYSTEM                                  7     450560          0 ONLINE
+         1 _SYSSMU1_1261223759$                    4    2220032          0 ONLINE
+         2 _SYSSMU2_27624015$                      5    3268608          0 ONLINE
+         3 _SYSSMU3_2421748942$                    4    2220032          0 ONLINE
+         4 _SYSSMU4_625702278$                     7    5365760          0 ONLINE
+         5 _SYSSMU5_2101348960$                    4    2220032          0 ONLINE
+         6 _SYSSMU6_813816332$                     6    4317184          0 ONLINE
+         7 _SYSSMU7_2329891355$                    5    3268608          1 ONLINE
+         8 _SYSSMU8_399776867$                     4    2220032          0 ONLINE
+         9 _SYSSMU9_1692468413$                    5    3268608          0 ONLINE
+        10 _SYSSMU10_930580995$                    5    3268608          0 ONLINE
+
+11 rows selected.
+```
+---
+</br></br></br>
+
+
+### 특정 Segment 內 Header Block Number 등의 Segment 정보 조회
+```SQL
+select *
+from dba_segments
+where segment_name = '_SYSSMU7_2329891355$';
+```
+```TEXT
+OWNER  SEGMENT_NAME           SEGMENT_TYPE TABLESPACE_NAME                HEADER_FILE HEADER_BLOCK      BYTES     BLOCKS    EXTENTS
+------ ---------------------- ------------ ------------------------------ ----------- ------------ ---------- ---------- ----------
+SYS    _SYSSMU7_2329891355$   TYPE2 UNDO   UNDOTBS1                                 4          224    3276800        400          5
+```
+---
